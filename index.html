@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="referrer" content="no-referrer">
+<title>読み込み中</title>
+<style>
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:#fff;color:#1a3d75;font:700 16px/1.8 sans-serif;text-align:center}
+.d i{display:inline-block;width:14px;height:14px;margin:0 5px;border-radius:50%;background:#8fdcf2;animation:b 1s infinite}
+.d i:nth-child(2){background:#ffe066;animation-delay:.15s}.d i:nth-child(3){background:#ff9ec8;animation-delay:.3s}
+@keyframes b{50%{transform:translateY(-10px)}}
+p{margin:18px 20px;white-space:pre-line}
+button{border:0;border-radius:99px;background:#1a3d75;color:#fff;font:inherit;padding:10px 28px}
+</style>
+</head>
+<body>
+<div><div class="d" id="d"><i></i><i></i><i></i></div><p id="m"></p><button id="r" hidden></button></div>
+<script>
+/* ↓↓↓ '' の中に、Apps Script の「/exec」で終わるURLを貼り付けてください（変えるのはここだけ） ↓↓↓ */
+var API = '';
+
+(function(){
+  var q = new URLSearchParams(location.search), key = q.get('k') || '', lang = q.get('lang') || '';
+  var nl = String(lang || navigator.language || 'ja').toLowerCase(), L = /^ja/.test(nl) ? 0 : /^(id|ms)/.test(nl) ? 2 : 1;
+  var T = {
+    load: ['読み込み中…', 'Loading…', 'Memuat…'],
+    key: ['配られたURL、またはQRコードから開いてください。', 'Please open this page from the link or QR code you received.', 'Silakan buka halaman ini dari tautan atau kode QR yang Anda terima.'],
+    err: ['ページを読み込めませんでした。\n少し待ってから、もう一度お試しください。', 'The page could not be loaded.\nPlease wait a moment and try again.', 'Halaman tidak dapat dimuat.\nSilakan tunggu sebentar lalu coba lagi.'],
+    again: ['もう一度読み込む', 'Try again', 'Coba lagi']
+  };
+  function $(id){ return document.getElementById(id); }
+  function stop(k, retry){ $('d').hidden = true; $('d').style.display = 'none'; $('m').textContent = T[k][L]; $('r').hidden = !retry; }
+  $('m').textContent = T.load[L]; $('r').textContent = T.again[L]; $('r').onclick = function(){ location.reload(); };
+  if (!/^https:\/\/script\.google\.com\/.+\/exec$/.test(API.trim())) { stop('err'); $('m').textContent += '\n（API の行に /exec のURLが入っていません）'; return; }
+  API = API.trim();
+  if (!key) return stop('key');
+
+  /* Googleのログイン情報を送らずに通信する（何個のアカウントでログインしていても影響を受けない） */
+  function call(url, body){
+    var o = { credentials: 'omit', cache: 'no-store', redirect: 'follow' };
+    if (body) { o.method = 'POST'; o.body = JSON.stringify(body); o.headers = { 'Content-Type': 'text/plain;charset=utf-8' }; }
+    return fetch(url, o).then(function(r){ return r.json(); });
+  }
+  /* ページの中の google.script.run を、上の通信に置き換える */
+  function runner(){
+    var ok = null, ng = null, o = {
+      withSuccessHandler: function(f){ ok = f; return o; },
+      withFailureHandler: function(f){ ng = f; return o; }
+    };
+    ['submitEntry', 'submitVote', 'voteMode', 'getEntries', 'getThumbs', 'getImage'].forEach(function(fn){
+      o[fn] = function(){
+        call(API, { k: key, fn: fn, args: [].slice.call(arguments) }).then(
+          function(r){ if (r.ok) { if (ok) ok(r.result); } else if (ng) ng(new Error(r.error)); },
+          function(){ if (ng) ng(new Error('送信できませんでした')); });
+      };
+    });
+    return o;
+  }
+  window.google = { script: {} };
+  Object.defineProperty(window.google.script, 'run', { get: runner });
+
+  var u = API + '?api=1&k=' + encodeURIComponent(key) + (q.get('page') === 'vote' ? '&page=vote' : '') + (lang ? '&lang=' + encodeURIComponent(lang) : '');
+  call(u).then(function(r){
+    if (!r.ok) return stop(r.error === 'key' ? 'key' : 'err', r.error !== 'key');
+    var head = '<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow, noarchive"><meta name="referrer" content="no-referrer"><title>' + r.title + '</title>';
+    var html = r.html.replace(/<head[^>]*>/i, function(h){ return h + head; });
+    document.open(); document.write(html); document.close();
+  }).catch(function(){ stop('err', true); });
+})();
+</script>
+</body>
+</html>
